@@ -1,0 +1,49 @@
+stages:
+  - build
+  - test
+  - deploy
+
+variables:
+  APP_NAME: "devops-test-app"
+  APP_IMAGE: "devops-test-app:ci"
+  APP_PORT: "8080"
+
+default:
+  image: docker:24
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+
+build_image:
+  stage: build
+  script:
+    - echo "Building application Docker image..."
+    - docker build -t "$APP_IMAGE" app
+  artifacts:
+    expire_in: 1h
+    paths: []
+
+test_container:
+  stage: test
+  script:
+    - echo "Running simple container test..."
+    - docker run -d --name "$APP_NAME-test" -p 8081:80 "$APP_IMAGE"
+    - apk add --no-cache curl
+    - sleep 5
+    - curl -f http://localhost:8081
+    - docker rm -f "$APP_NAME-test"
+
+deploy_with_ansible:
+  stage: deploy
+  when: manual
+  script:
+    - echo "Installing Ansible and dependencies..."
+    - apk add --no-cache py3-pip openssh-client
+    - pip install ansible-core ansible-lint
+    - apk add --no-cache py3-pip gcc musl-dev python3-dev libffi-dev openssl-dev
+    - pip install 'ansible[community]'
+    - ansible-galaxy collection install community.docker
+    - echo "Running Ansible playbook to deploy the app..."
+    - ansible-playbook -i ansible/inventory ansible/site.yml

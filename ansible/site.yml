@@ -1,0 +1,52 @@
+- name: Deploy simple Docker-based web application
+  hosts: web
+  vars:
+    app_name: devops-test-app
+    app_image: devops-test-app:latest
+    app_port: 8080
+  tasks:
+    - name: Ensure Docker is installed (Debian/Ubuntu example)
+      become: true
+      package:
+        name: docker-ce
+        state: present
+
+    - name: Ensure Docker service is running
+      become: true
+      service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Build application Docker image
+      community.docker.docker_image:
+        name: "{{ app_image }}"
+        build:
+          path: "{{ playbook_dir }}/../app"
+        source: build
+
+    - name: Ensure old container is removed
+      community.docker.docker_container:
+        name: "{{ app_name }}"
+        state: absent
+        force_kill: true
+
+    - name: Run application container on configured port
+      community.docker.docker_container:
+        name: "{{ app_name }}"
+        image: "{{ app_image }}"
+        state: started
+        restart_policy: always
+        published_ports:
+          - "{{ app_port }}:80"
+
+    - name: Basic health check
+      uri:
+        url: "http://localhost:{{ app_port }}"
+        status_code: 200
+      register: healthcheck_result
+
+    - name: Fail if health check did not succeed
+      fail:
+        msg: "Application health check failed."
+      when: healthcheck_result.status != 200
